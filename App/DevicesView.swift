@@ -4,12 +4,15 @@ import SwiftUI
 /// The settings: comma account, car, Mapbox. Opens over the map.
 struct DevicesView: View {
     @Bindable var viewModel: MainViewModel
+    let storeUpdate: AppStoreUpdate?
+    let usesTestFlight: Bool
     let onClose: () -> Void
     @State private var connectionDetailsExpanded = false
     @State private var deviceToRemove: PairedDevice?
     @State private var highlightsOpen = false
     @State private var writingFeedback = false
     @Environment(TesterFeedback.self) private var testerFeedback
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         NavigationStack {
@@ -386,6 +389,21 @@ struct DevicesView: View {
             .padding(.vertical, 8)
             .listRowBackground(Color.clear)
             .accessibilityElement(children: .combine)
+            if let storeUpdate {
+                Link(destination: storeUpdate.url) {
+                    Label("Update", systemImage: "arrow.down.circle")
+                }
+            } else if usesTestFlight {
+                Button {
+                    // Same public invitation as the website, with Apple's direct TestFlight link.
+                    let invite = "testflight.apple.com/join/6UP8AkZG"
+                    openURL(URL(string: "itms-beta://\(invite)")!) { accepted in
+                        if !accepted { openURL(URL(string: "https://\(invite)")!) }
+                    }
+                } label: {
+                    Label("Open TestFlight", systemImage: "arrow.up.right.square")
+                }
+            }
             Button { highlightsOpen = true } label: {
                 Label("What’s new", systemImage: "sparkles")
             }

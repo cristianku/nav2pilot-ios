@@ -1,6 +1,10 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Update available" : { "localizations" : { "it" : { "stringUnit" : { "state" : "translated", "value" : "Aggiornamento disponibile" } } } },
+    "Update" : { "localizations" : { "it" : { "stringUnit" : { "state" : "translated", "value" : "Aggiorna" } } } },
+    "Nav2Pilot %@ is available on the App Store." : { "localizations" : { "it" : { "stringUnit" : { "state" : "translated", "value" : "Nav2Pilot %@ è disponibile sull’App Store." } } } },
+    "Open TestFlight" : { "localizations" : { "it" : { "stringUnit" : { "state" : "translated", "value" : "Apri TestFlight" } } } },
     "New parking coverage" : { "localizations" : { "it" : { "stringUnit" : { "state" : "translated", "value" : "Nuova copertura parcheggi" } } } },
     "Italy: live parking in Verona" : { "localizations" : { "it" : { "stringUnit" : { "state" : "translated", "value" : "Italia: posti liberi a Verona" } } } },
     "Tap Parking in Verona to see the spaces reported by AMT3, including at Tribunale, Centro and the station. A gray P means there is no reliable recent count." : { "localizations" : { "it" : { "stringUnit" : { "state" : "translated", "value" : "A Verona tocca Parcheggi per vedere i posti liberi segnalati da AMT3, anche al Tribunale, al Centro e in stazione. La P grigia indica che manca un conteggio recente e affidabile." } } } },

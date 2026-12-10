@@ -1,6 +1,7 @@
 import Nav2PilotKit
 import SwiftUI
 import AppIntents
+import StoreKit
 
 @MainActor private enum PhoneSession {
     static let model = AppContainer.makeViewModel(withRoutePlanning: true)
@@ -57,6 +58,8 @@ struct Nav2PilotApp: App {
 /// The map is the app; favorites and settings open as sheets over it.
 struct RootView: View {
     @Bindable var viewModel: MainViewModel
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
     @State private var settingsOpen = false
     @State private var favoritesOpen = false
     @AppStorage("releaseHighlights.seenEdition") private var seenEdition = ""
@@ -64,6 +67,19 @@ struct RootView: View {
     @State private var writingFeedback = false
     @State private var consideredFeedback = false
     @State private var testerFeedback = TesterFeedback()
+    @State private var storeUpdate: AppStoreUpdate?
+    @State private var usesTestFlight = false
+    @State private var lastStoreCheck: Date?
+    @State private var showUpdate = false
+    @AppStorage("storeUpdates.dismissedVersion") private var dismissedUpdate = ""
+
+    private var canOfferUpdate: Bool {
+        guard let storeUpdate, storeUpdate.version != dismissedUpdate else { return false }
+        return scenePhase == .active && viewModel.destination == nil && viewModel.showSendTabRequest == 0 &&
+            viewModel.voiceRequest == 0 && !viewModel.resolving && viewModel.choices.isEmpty && viewModel.suggestions.isEmpty &&
+            !settingsOpen && !favoritesOpen && !invite && !writingFeedback &&
+            !viewModel.tokenSheetVisible && !viewModel.mapboxSheetVisible
+    }
 
     var body: some View {
         Group {
@@ -77,6 +93,9 @@ struct RootView: View {
             }
         }
         .environment(testerFeedback)
+        .task(id: scenePhase) {
+            if scenePhase == .active { await checkForStoreUpdate() }
+        }
     }
 
     private var map: some View {
@@ -95,13 +114,18 @@ struct RootView: View {
             writingFeedback = false
             settingsOpen = false
             favoritesOpen = false
+            showUpdate = false
+        }
+        .onChange(of: canOfferUpdate, initial: true) { _, canOffer in
+            showUpdate = canOffer
         }
         .task {
             guard !consideredFeedback else { return }
             consideredFeedback = true
             // Give a cold-start URL or Siri request priority.
             do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
-            guard viewModel.showSendTabRequest == 0, viewModel.destination == nil, !settingsOpen, !favoritesOpen else { return }
+            guard viewModel.showSendTabRequest == 0, viewModel.destination == nil, !settingsOpen, !favoritesOpen,
+                  !showUpdate else { return }
             invite = testerFeedback.visit()
         }
         .alert("How is Nav2Pilot working for you?", isPresented: $invite) {
@@ -109,9 +133,18 @@ struct RootView: View {
             Button("Maybe later", role: .cancel) {}
             Button("Don’t ask again") { testerFeedback.stopAsking() }
         } message: { Text("Tell us what worked or what we could improve. Your message goes straight to the team.") }
+        .alert("Update available", isPresented: $showUpdate, presenting: storeUpdate) { update in
+            Button("Update") {
+                dismissedUpdate = update.version
+                openURL(update.url)
+            }
+            Button("Maybe later", role: .cancel) { dismissedUpdate = update.version }
+        } message: { update in
+            Text("Nav2Pilot \(update.version) is available on the App Store.")
+        }
         .sheet(isPresented: $writingFeedback) { TesterFeedbackForm(model: testerFeedback) }
         .sheet(isPresented: $settingsOpen) {
-            DevicesView(viewModel: viewModel, onClose: {
+            DevicesView(viewModel: viewModel, storeUpdate: storeUpdate, usesTestFlight: usesTestFlight, onClose: {
                 settingsOpen = false
             })
         }
@@ -129,6 +162,27 @@ struct RootView: View {
                                    set: { if !$0 { viewModel.hideTokenSheet() } })) {
             TokenSheet(viewModel: viewModel)
         }
+    }
+
+    @MainActor private func checkForStoreUpdate() async {
+        if let lastStoreCheck, Date().timeIntervalSince(lastStoreCheck) < 20 * 60 { return }
+        guard let result = try? await AppTransaction.shared,
+              case .verified(let transaction) = result, !Task.isCancelled else { return }
+        // The public App Store listing cannot tell which beta builds a tester can install.
+        usesTestFlight = transaction.environment == .sandbox
+        guard transaction.environment == .production,
+              let bundleID = Bundle.main.bundleIdentifier,
+              let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+              let storefront = await Storefront.current, !Task.isCancelled else { return }
+        let update = await AppStoreUpdate.check(
+            http: URLSessionHttpClient(userAgent: "Nav2Pilot (iOS)"),
+            bundleID: bundleID,
+            storefront: storefront.countryCode,
+            installedVersion: version
+        )
+        guard !Task.isCancelled else { return }
+        lastStoreCheck = Date()
+        storeUpdate = update
     }
 
     private func mapboxSheetOverMap() -> Binding<Bool> {
