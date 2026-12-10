@@ -331,17 +331,19 @@ public final class MainViewModel {
 
     /// The phone's position for the map ("you are here"); [recenter] also moves the map there.
     /// The first call asks for the location permission.
-    public func refreshMyLocation(recenter: Bool) async {
+    @discardableResult
+    public func refreshMyLocation(recenter: Bool) async -> Bool {
         guard let planning = routePlanning else {
-            return
+            return false
         }
         guard let position = await planning.location.currentLocation() else {
-            return
+            return false
         }
         origin = position
         if recenter {
             recenterRequest += 1
         }
+        return true
     }
 
     public func clearSelection() {

@@ -375,7 +375,13 @@ struct NavMapView: UIViewRepresentable {
                 if let origin = content.origin {
                     centeredOnce = true
                     let center = CLLocationCoordinate2D(latitude: origin.latitude, longitude: origin.longitude)
-                    map.setRegion(MKCoordinateRegion(center: center, latitudinalMeters: 2500, longitudinalMeters: 2500), animated: true)
+                    let region = MKCoordinateRegion(center: center, latitudinalMeters: 2500, longitudinalMeters: 2500)
+                    if map.region.span.latitudeDelta <= region.span.latitudeDelta &&
+                        map.region.span.longitudeDelta <= region.span.longitudeDelta {
+                        map.setCenter(center, animated: true)
+                    } else {
+                        map.setRegion(region, animated: true)
+                    }
                     return
                 }
             }

@@ -11,9 +11,11 @@ public protocol LocationProvider: AnyObject {
 public final class CoreLocationProvider: NSObject, LocationProvider, CLLocationManagerDelegate, @unchecked Sendable {
     private var manager: CLLocationManager?
     private var pending: [CheckedContinuation<LatLng?, Never>] = []
+    private var timeout: DispatchWorkItem?
 
     // A fix younger than this is reused instead of waiting for a new one.
-    private static let maxAgeSeconds: TimeInterval = 120
+    private static let maxAgeSeconds: TimeInterval = 5
+    private static let fixTimeoutSeconds: TimeInterval = 10
 
     public override init() {
         super.init()
@@ -24,7 +26,9 @@ public final class CoreLocationProvider: NSObject, LocationProvider, CLLocationM
             // CLLocationManager wants the thread with a run loop it was created on: the main thread.
             DispatchQueue.main.async {
                 self.pending.append(continuation)
-                self.request()
+                if self.pending.count == 1 {
+                    self.request()
+                }
             }
         }
     }
@@ -49,7 +53,7 @@ public final class CoreLocationProvider: NSObject, LocationProvider, CLLocationM
         default:
             return nil
         }
-        guard let location = manager.location, -location.timestamp.timeIntervalSinceNow < CoreLocationProvider.recentMaxAgeSeconds else {
+        guard let location = manager.location, Self.isUsable(location, maxAge: Self.recentMaxAgeSeconds) else {
             return nil
         }
         return LatLng(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)
@@ -61,17 +65,13 @@ public final class CoreLocationProvider: NSObject, LocationProvider, CLLocationM
         }
         let created = CLLocationManager()
         created.delegate = self
-        created.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        created.desiredAccuracy = kCLLocationAccuracyBest
         manager = created
         return created
     }
 
     private func request() {
         let manager = locationManager()
-        if let recent = manager.location, -recent.timestamp.timeIntervalSinceNow < CoreLocationProvider.maxAgeSeconds {
-            finish(recent)
-            return
-        }
         switch manager.authorizationStatus {
         case .notDetermined:
             // the answer arrives in locationManagerDidChangeAuthorization
@@ -79,7 +79,15 @@ public final class CoreLocationProvider: NSObject, LocationProvider, CLLocationM
         case .denied, .restricted:
             finish(nil)
         default:
-            manager.requestLocation()
+            if let recent = manager.location, Self.isUsable(recent) {
+                finish(recent)
+                return
+            }
+            guard timeout == nil else { return }
+            let deadline = DispatchWorkItem { [weak self] in self?.finish(nil) }
+            timeout = deadline
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.fixTimeoutSeconds, execute: deadline)
+            manager.startUpdatingLocation()
         }
     }
 
@@ -87,25 +95,34 @@ public final class CoreLocationProvider: NSObject, LocationProvider, CLLocationM
         if pending.isEmpty {
             return
         }
-        switch manager.authorizationStatus {
-        case .notDetermined:
-            return
-        case .denied, .restricted:
-            finish(nil)
-        default:
-            manager.requestLocation()
+        if manager.authorizationStatus != .notDetermined {
+            request()
         }
     }
 
     public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        finish(locations.last)
+        if !pending.isEmpty, let fix = locations.last(where: { Self.isUsable($0) }) {
+            finish(fix)
+        }
     }
 
     public func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        if (error as? CLError)?.code == .locationUnknown { return }
         finish(nil)
     }
 
+    private static func isUsable(_ location: CLLocation, maxAge: TimeInterval = CoreLocationProvider.maxAgeSeconds) -> Bool {
+        let age = -location.timestamp.timeIntervalSinceNow
+        return age >= 0 && age <= maxAge && location.horizontalAccuracy >= 0 &&
+            CLLocationCoordinate2DIsValid(location.coordinate)
+    }
+
     private func finish(_ location: CLLocation?) {
+        if let timeout {
+            timeout.cancel()
+            self.timeout = nil
+            manager?.stopUpdatingLocation()
+        }
         var result: LatLng?
         if let location = location {
             result = LatLng(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)

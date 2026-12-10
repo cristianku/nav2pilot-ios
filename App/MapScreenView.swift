@@ -27,6 +27,8 @@ struct MapScreenView: View {
     @State private var seenVoice = 0
     // "none found" and the errors of the places menu, for a few seconds
     @State private var placesNote = ""
+    @State private var locating = false
+    @State private var locationFailed = false
 
     // narrower than this, or taller than wide, stays the phone layout
     private static let wideMinWidth: CGFloat = 600
@@ -94,8 +96,8 @@ struct MapScreenView: View {
                     bottomButtons()
                 }
 
-                if !placesNote.isEmpty {
-                    placesNoteView()
+                if locationFailed || !placesNote.isEmpty {
+                    mapNoteView(locationFailed ? "No recent position. Check that location is on and try again." : placesNote)
                 }
                 if let place = tappedPlace {
                     let same = viewModel.destination?.sameLocationAs(place.toDestination()) == true
@@ -145,6 +147,11 @@ struct MapScreenView: View {
             if !Task.isCancelled {
                 placesNote = ""
             }
+        }
+        .task(id: locationFailed) {
+            guard locationFailed else { return }
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            locationFailed = false
         }
         .task {
             // the map opens on the phone's position, as in Google Maps; the first call asks for the permission
@@ -267,10 +274,10 @@ struct MapScreenView: View {
         return lines.joined(separator: "\n")
     }
 
-    private func placesNoteView() -> some View {
+    private func mapNoteView(_ text: String) -> some View {
         VStack {
             Spacer()
-            Text(placesNote)
+            Text(text)
                 .font(.subheadline)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 16)
@@ -681,9 +688,14 @@ struct MapScreenView: View {
                 Spacer()
                 carButton()
                 Spacer()
-                MapButton(systemName: "location.fill", label: "Show my position") {
+                MapButton(systemName: "location.fill", label: "Show my position", busy: locating) {
+                    guard !locating else { return }
+                    locating = true
+                    locationFailed = false
                     Task {
-                        await viewModel.refreshMyLocation(recenter: true)
+                        let found = await viewModel.refreshMyLocation(recenter: true)
+                        locating = false
+                        locationFailed = !found
                     }
                 }
             }
@@ -1204,18 +1216,25 @@ final class MapAreaBox {
 private struct MapButton: View {
     let systemName: String
     let label: String
+    var busy = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemName)
-                .font(.title3)
+            Group {
+                if busy {
+                    ProgressView().tint(Theme.brand)
+                } else {
+                    Image(systemName: systemName).font(.title3)
+                }
+            }
                 .foregroundStyle(Theme.brand)
                 .frame(width: 52, height: 52)
                 .background(Theme.card, in: Circle())
                 .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
         }
         .buttonStyle(.plain)
+        .disabled(busy)
         .accessibilityLabel(label)
     }
 }
