@@ -168,7 +168,12 @@ struct RootView: View {
         if let lastStoreCheck, Date().timeIntervalSince(lastStoreCheck) < 20 * 60 { return }
         // Inspect the local receipt name only. Asking for an AppTransaction on launch can
         // show a system sign-in prompt, and this optional check does not grant access.
-        let isAppStoreInstall = Bundle.main.appStoreReceiptURL?.lastPathComponent == "receipt"
+        let isAppStoreInstall: Bool
+        if let receipt = Bundle.main.appStoreReceiptURL, receipt.lastPathComponent == "receipt" {
+            isAppStoreInstall = FileManager.default.fileExists(atPath: receipt.path)
+        } else {
+            isAppStoreInstall = false
+        }
         // An iOS beta may not have a receipt yet. It can still offer the manual invite link.
         showsTestFlightLink = !isAppStoreInstall
         guard isAppStoreInstall,

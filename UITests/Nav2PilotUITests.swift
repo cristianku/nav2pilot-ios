@@ -163,9 +163,10 @@ final class Nav2PilotUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.alerts["Update available"].exists)
         app.buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         let testFlight = app.buttons["Open TestFlight"]
         for _ in 0..<8 {
-            if testFlight.isHittable { break }
+            if testFlight.exists && testFlight.isHittable { break }
             app.swipeUp()
         }
         XCTAssertTrue(testFlight.isHittable)
