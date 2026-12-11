@@ -156,6 +156,21 @@ final class Nav2PilotUITests: XCTestCase {
         attachScreenshot(app, "Places")
     }
 
+    func testLaunchWithoutStoreReceiptOffersOnlyTheManualTestFlightLink() {
+        let app = XCUIApplication()
+        launchMap(app)
+
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.alerts["Update available"].exists)
+        app.buttons["Settings"].tap()
+        let testFlight = app.buttons["Open TestFlight"]
+        for _ in 0..<8 {
+            if testFlight.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(testFlight.isHittable)
+    }
+
     func testHighlightsReplayReturnsToSettingsAndStaysDismissedOnLaunch() {
         let app = XCUIApplication()
         launchMap(app)

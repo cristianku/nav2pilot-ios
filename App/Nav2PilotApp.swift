@@ -68,7 +68,7 @@ struct RootView: View {
     @State private var consideredFeedback = false
     @State private var testerFeedback = TesterFeedback()
     @State private var storeUpdate: AppStoreUpdate?
-    @State private var usesTestFlight = false
+    @State private var showsTestFlightLink = false
     @State private var lastStoreCheck: Date?
     @State private var showUpdate = false
     @AppStorage("storeUpdates.dismissedVersion") private var dismissedUpdate = ""
@@ -144,7 +144,7 @@ struct RootView: View {
         }
         .sheet(isPresented: $writingFeedback) { TesterFeedbackForm(model: testerFeedback) }
         .sheet(isPresented: $settingsOpen) {
-            DevicesView(viewModel: viewModel, storeUpdate: storeUpdate, usesTestFlight: usesTestFlight, onClose: {
+            DevicesView(viewModel: viewModel, storeUpdate: storeUpdate, showsTestFlightLink: showsTestFlightLink, onClose: {
                 settingsOpen = false
             })
         }
@@ -166,11 +166,12 @@ struct RootView: View {
 
     @MainActor private func checkForStoreUpdate() async {
         if let lastStoreCheck, Date().timeIntervalSince(lastStoreCheck) < 20 * 60 { return }
-        guard let result = try? await AppTransaction.shared,
-              case .verified(let transaction) = result, !Task.isCancelled else { return }
-        // The public App Store listing cannot tell which beta builds a tester can install.
-        usesTestFlight = transaction.environment == .sandbox
-        guard transaction.environment == .production,
+        // Inspect the local receipt name only. Asking for an AppTransaction on launch can
+        // show a system sign-in prompt, and this optional check does not grant access.
+        let isAppStoreInstall = Bundle.main.appStoreReceiptURL?.lastPathComponent == "receipt"
+        // An iOS beta may not have a receipt yet. It can still offer the manual invite link.
+        showsTestFlightLink = !isAppStoreInstall
+        guard isAppStoreInstall,
               let bundleID = Bundle.main.bundleIdentifier,
               let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
               let storefront = await Storefront.current, !Task.isCancelled else { return }
